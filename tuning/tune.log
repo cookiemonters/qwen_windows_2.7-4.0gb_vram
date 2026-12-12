@@ -1,0 +1,30 @@
+NVIDIA GeForce RTX 3080 Ti: sm86, 80 SMs, 128 KB L1/SM, 6 MB L2, 912.1 GB/s theoretical
+card:
+  DRAM copy 811.9 GB/s
+  lookups,     4 KB table:   712.3 G/s
+  lookups,     8 KB table:   555.4 G/s
+  lookups,    16 KB table:   492.8 G/s
+  lookups,    32 KB table:   473.2 G/s
+  lookups,    64 KB table:   461.5 G/s
+  lookups,    96 KB table:   466.4 G/s
+  lookups,   128 KB table:   167.9 G/s
+  lookups,   192 KB table:   108.6 G/s
+  lookups,   256 KB table:    95.2 G/s
+  lookups,   512 KB table:    83.1 G/s
+  lookups,  2048 KB table:    77.4 G/s
+two-weight tables:
+  rtr1: single   302.1 us  two-weight (32 KB)   438.3 us
+  rtr2: single   306.0 us  two-weight (64 KB)   267.3 us
+  rtr3: single   395.3 us  two-weight (128 KB)   635.9 us
+decode GEMVs (132 candidates each):
+  moe           default    853.0 us  best    123.9 us  [16, 16, 2, 1]  (6.88x)
+  dense         default   3835.9 us  best   3178.5 us  [16, 16, 2, 1]  (1.21x)
+  single:ht     default     38.9 us  best     22.5 us  [16, 16, 2, 3]  (1.73x)
+  single:rt     default    174.1 us  best     28.7 us  [16, 32, 8, 3]  (6.07x)
+  single:lm6    default     39.9 us  best     23.6 us  [32, 32, 4, 1]  (1.70x)
+  single:lm8    default    184.3 us  best     25.6 us  [16, 16, 4, 1]  (7.20x)
+decode attention:
+  attention: default (16, 32) 451.6 us, best (64, 16) 107.5 us
+prefill:
+  prefill matmul: default (64, 64) 8188 us, best (64, 64) 8188 us
+wrote E:\QwenTrading\tuning\rtx3080ti.json

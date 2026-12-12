@@ -1,0 +1,31 @@
+# Model weights (tens of GB; download from Hugging Face instead)
+qwen4-35b-a3b-3.5gb/
+q35-1.2gb/
+*.safetensors
+*.bin
+*.gguf
+
+# Personal chat transcripts and generated answers
+chat_history.txt
+answers.txt
+
+# Logs from setup/test runs (the kernel tuner's log is kept)
+*.log
+!tuning/tune.log
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Temp / tooling
+_piptmp/
+.claude/settings.local.json
+
+# OS / editor
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
