@@ -190,11 +190,27 @@ Two warnings are harmless and can be ignored:
 
 ### 5.1 Chat (recommended)
 
-Double-click **`chat_qwen.bat`** (or **`chat_qwen_2.5gb.bat`** to use the least GPU memory; see section 6), or:
+Double-click **`chat_qwen.bat`**. It first asks which runtime (GPU-memory setting) to use:
 
-```powershell
-python chat_qwen.py
 ```
+ GPU: NVIDIA GeForce RTX 3080 Ti, 12288 MiB total, 10767 MiB free now
+
+ Which runtime do you want to use?
+
+   1  Balanced   4 GB GPU memory (peak 3.8 GiB)   ~24 tok/s   ~8 GB RAM locked   [default]
+   2  Low VRAM   2.5 GB setting  (peak 2.7 GiB)   ~17 tok/s   ~9 GB RAM locked
+   3  Fastest    all that fits   (~9.6 GiB)       ~43 tok/s   ~2 GB RAM locked
+   4  Custom     type your own GPU-memory budget in GB
+
+Choose 1-4 and press Enter (just Enter = 1):
+```
+
+Type a number and press Enter, or just press Enter for the default. Option 4 asks for a number of GB (e.g. `3`
+or `5.5`) or `max`. Section 6 explains the trade-off.
+
+From a terminal, `python chat_qwen.py --menu` does the same. `python chat_qwen.py` skips the menu and uses the
+`VRAM_GB` setting at the top of `chat_qwen.py`. **`chat_qwen_2.5gb.bat`** skips the menu and starts the
+low-VRAM runtime directly.
 
 The model loads once (about 20 seconds) and then stays loaded. Type a message and press Enter. Earlier messages
 are remembered, and each new turn only processes the new text, so replies start quickly even in long
@@ -305,8 +321,9 @@ long prompts about 7× slower, so it's only worth it if 2.7 GiB is too much.
 
 To change it:
 
-- **Chat:** set `VRAM_GB` at the top of `chat_qwen.py` (`None` = as much as fits), or double-click
-  **`chat_qwen_2.5gb.bat`** for the lowest setting.
+- **Chat:** pick it in the menu that `chat_qwen.bat` shows at startup. Without the menu, `VRAM_GB` at the top of
+  `chat_qwen.py` sets the default (`None` = as much as fits); `chat_qwen_2.5gb.bat` starts the lowest setting
+  directly.
 - **Everything else:** set the `LAMQ_VRAM_GB` environment variable before starting. For example, in PowerShell:
   ```powershell
   $env:LAMQ_VRAM_GB = "2.5"   # or "max", "6", "3.5", ...
@@ -381,7 +398,7 @@ If no usage file exists for the router mode you're running, the patch falls back
 |---|---|
 | `run_lamq_windows.py` | launcher with the Windows fixes; `import run_lamq_windows` applies them without starting the CLI |
 | `lamq_split_fast.py` | speed + GPU-memory patch for the split model (loaded by the launcher) |
-| `chat_qwen.py` / `chat_qwen.bat` | interactive chat |
+| `chat_qwen.py` / `chat_qwen.bat` | interactive chat; the `.bat` asks which runtime (GPU-memory setting) to use first |
 | `chat_qwen_2.5gb.bat` | the same chat at the lowest GPU-memory setting (~2.7 GiB peak) |
 | `prompt_qwen.py` | one-shot prompts from the command line or Python (`ask()`) |
 | `calibrate_experts.py` | measures expert usage, writes `expert_usage/` |

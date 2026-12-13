@@ -1,7 +1,9 @@
 """Chat with the local Qwen4-35B-A3B model. The model loads once and stays on the GPU.
 
 Usage:
-    python chat_qwen.py            (or double-click chat_qwen.bat)
+    python chat_qwen.py --menu     ask which runtime (GPU-memory setting) to use, then chat
+                                   (this is what chat_qwen.bat does)
+    python chat_qwen.py            chat with the VRAM_GB setting below (or LAMQ_VRAM_GB if set)
 
 Type a message and press Enter. Commands:
     /help            show this list
@@ -41,13 +43,72 @@ HISTORY_FILE = HERE / "chat_history.txt"   # set to None to skip saving
 VRAM_GB = 4
 # ---------------------------------------------------------------------------
 
-os.environ.setdefault("HF_HUB_OFFLINE", "1")   # never download anything
-os.environ.setdefault("LAMQ_VRAM_GB", "max" if VRAM_GB is None else str(VRAM_GB))
+RUNTIMES = [   # (menu label, LAMQ_VRAM_GB value, description)
+    ("Balanced", "4", "4 GB GPU memory (peak 3.8 GiB)   ~24 tok/s   ~8 GB RAM locked"),
+    ("Low VRAM", "2.5", "2.5 GB setting  (peak 2.7 GiB)   ~17 tok/s   ~9 GB RAM locked"),
+    ("Fastest", "max", "all that fits   (~9.6 GiB)       ~43 tok/s   ~2 GB RAM locked"),
+]
+
+
+def _gpu_line():
+    import subprocess
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total,memory.free",
+                              "--format=csv,noheader"], capture_output=True, text=True, timeout=10).stdout
+        name, total, free = (x.strip() for x in out.splitlines()[0].split(","))
+        return f"GPU: {name}, {total} total, {free} free now"
+    except Exception:
+        return None
+
+
+def _valid_budget(text):
+    text = text.strip().lower()
+    if text == "max":
+        return text
+    try:
+        return text if float(text) > 0 else None
+    except ValueError:
+        return None
+
+
+def choose_runtime():
+    """Ask which GPU-memory setting to use (chat_qwen.bat starts the chat with --menu)."""
+    default = next((i for i, r in enumerate(RUNTIMES, 1)
+                    if r[1] == ("max" if VRAM_GB is None else str(VRAM_GB))), 1)
+    gpu = _gpu_line()
+    print(f"\n {gpu}\n" if gpu else "")
+    print(" Which runtime do you want to use?\n")
+    for i, (label, _, desc) in enumerate(RUNTIMES, 1):
+        print(f"   {i}  {label:<10} {desc}" + ("   [default]" if i == default else ""))
+    print(f"   {len(RUNTIMES) + 1}  {'Custom':<10} type your own GPU-memory budget in GB\n")
+    while True:
+        pick = input(f"Choose 1-{len(RUNTIMES) + 1} and press Enter (just Enter = {default}): ").strip()
+        pick = pick or str(default)
+        if pick in [str(i) for i in range(1, len(RUNTIMES) + 1)]:
+            return RUNTIMES[int(pick) - 1][1]
+        if pick == str(len(RUNTIMES) + 1):
+            while True:
+                value = _valid_budget(input("GPU-memory budget in GB (e.g. 3, 5.5, or max): "))
+                if value:
+                    return value
+                print("Please type a number greater than 0, or max.")
+        print(f"Please type a number from 1 to {len(RUNTIMES) + 1}.")
+
+
 for _stream in (sys.stdin, sys.stdout, sys.stderr):
     try:
         _stream.reconfigure(encoding="utf-8", errors="replace")
     except AttributeError:
         pass
+os.environ.setdefault("HF_HUB_OFFLINE", "1")   # never download anything
+if "--menu" in sys.argv[1:] and __name__ == "__main__":
+    try:
+        os.environ["LAMQ_VRAM_GB"] = choose_runtime()
+    except (EOFError, KeyboardInterrupt):
+        print("\nBye.")
+        sys.exit(0)
+    print(f"\nUsing LAMQ_VRAM_GB={os.environ['LAMQ_VRAM_GB']}")
+os.environ.setdefault("LAMQ_VRAM_GB", "max" if VRAM_GB is None else str(VRAM_GB))
 
 import run_lamq_windows  # noqa: E402,F401  (applies the Windows fixes; does not start the CLI)
 from runtime_cuda import eos_ids, open_model, stream_tokens  # noqa: E402

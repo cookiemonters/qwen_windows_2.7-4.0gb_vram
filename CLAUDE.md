@@ -74,7 +74,9 @@ Run the local LookAtMyQuant build of Qwen4-35B-A3B on this Windows PC's GPU and 
   Leave-one-out check: held-out PCIe traffic 96.8 -> 20.7 MiB/token vs id-order placement.
 - `tuning/rtx3080ti.json`: kernel settings from `runtime_cuda/tune.py` on this card. Not enabled:
   no faster end to end (tuner uses another model's shapes). Opt in with `LAMQ_TUNING=<path>`.
-- `chat_qwen.py` / `chat_qwen.bat`: interactive chat (`chat_qwen_2.5gb.bat`: same at the minimum VRAM). Loads the model once (~20 s incl. the
+- `chat_qwen.py` / `chat_qwen.bat`: interactive chat. The .bat runs `chat_qwen.py --menu`, which asks for the
+  runtime (1 Balanced = 4, 2 Low VRAM = 2.5, 3 Fastest = max, 4 Custom) before importing anything and sets
+  LAMQ_VRAM_GB (`RUNTIMES` list at the top). `chat_qwen_2.5gb.bat`: no menu, minimum VRAM. Loads the model once (~20 s incl. the
   split-fast conversion), keeps conversation history, settings at top (incl. `VRAM_GB`). Reuses
   the processed conversation between turns (`CudaPromptCache`), so only new tokens are processed. Commands: /help /reset /system /temp
   /tokens /think /exit; `"""` starts/ends a multi-line paste; Ctrl+C stops an answer. Built on
