@@ -4,7 +4,7 @@
 Run the local LookAtMyQuant build of Qwen4-35B-A3B on this Windows PC's GPU and prompt it from Python.
 
 ## Machine
-- Windows, NVIDIA RTX 3080 Ti (12 GB), driver 621.47
+- Windows, NVIDIA RTX 3080 Ti (12 GB), driver 621.47, 24 GB RAM
 - Python 3.11.9 (Microsoft Store build; packages install to the user site-packages under
   %LOCALAPPDATA%\Packages\PythonSoftwareFoundation.Python.3.11_qbz5n2kfra8p0\LocalCache\local-packages)
 - C: drive is low on space (about 15 GB free); E: (NVMe) has room. Keep big temp files on E:.

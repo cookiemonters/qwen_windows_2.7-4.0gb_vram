@@ -29,7 +29,7 @@ triton-windows 3.8.0.post29.
 | OS | Windows 10 or 11, 64-bit | Windows 10 Pro 22H2 |
 | GPU | NVIDIA GPU with CUDA support and 6 GB or more of memory (4 GB may work at the lowest setting; untested) | RTX 3080 Ti, 12 GB |
 | NVIDIA driver | 580 or newer (needed by the CUDA 13 build of PyTorch) | 621.47 |
-| System RAM | 16 GB; 24 GB or more for the 4 GiB and 2.5 GiB GPU settings | 32 GB |
+| System RAM | 16 GB; 24 GB or more for the 4 GiB and 2.5 GiB GPU settings | 24 GB |
 | Disk | about 19 GB for the model plus about 5 GB for Python packages; an SSD is strongly recommended | NVMe |
 | Python | 3.11 (64-bit) | 3.11.9 |
 
