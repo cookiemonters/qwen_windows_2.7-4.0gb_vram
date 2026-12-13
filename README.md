@@ -1,4 +1,4 @@
-# qwen-trading
+# qwen_windows_2.7-4.0gb_vram
 
 Run the [LookAtMyQuant](https://lookatmyquant.com) build of **Qwen4-35B-A3B** (a 35-billion-parameter
 mixture-of-experts language model, compressed to 3.5 bits) locally on a Windows PC with an NVIDIA GPU,
@@ -66,8 +66,8 @@ It should print `Python 3.11.x`.
 ### 2.2 Get this repo
 
 ```powershell
-git clone https://github.com/cookiemonters/qwen-trading.git
-cd qwen-trading
+git clone https://github.com/cookiemonters/qwen_windows_2.7-4.0gb_vram.git
+cd qwen_windows_2.7-4.0gb_vram
 ```
 
 Use a drive with enough free space, because the model goes into this folder too. All later commands are run from
