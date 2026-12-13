@@ -11,7 +11,8 @@ What's in it:
 - **`run_lamq_windows.py`**: makes the LookAtMyQuant runtime work on Windows. The runtime is written for Linux and
   macOS; this file patches around the differences without changing the installed package.
 - **`lamq_split_fast.py`**: a speed and memory patch for the split model, loaded automatically by the
-  launcher. It takes answers from about 1 to about 24–43 tokens per second and caps GPU memory use (4 GiB by default).
+  launcher. It takes answers from about 1 to about 17–43 tokens per second and caps GPU memory use (4 GiB by
+  default, as low as ~2.7 GiB).
 - **`chat_qwen.py`**: an interactive chat that keeps the model loaded between messages.
 - **`prompt_qwen.py`**: send one prompt from a script and get the answer back.
 - **`calibrate_experts.py`**: measures which parts of the model get used most, so those stay on the GPU.
@@ -26,9 +27,9 @@ triton-windows 3.8.0.post29.
 | | Minimum | Tested |
 |---|---|---|
 | OS | Windows 10 or 11, 64-bit | Windows 10 Pro 22H2 |
-| GPU | NVIDIA GPU with CUDA support and 6 GB or more of memory | RTX 3080 Ti, 12 GB |
+| GPU | NVIDIA GPU with CUDA support and 6 GB or more of memory (4 GB may work at the lowest setting; untested) | RTX 3080 Ti, 12 GB |
 | NVIDIA driver | 580 or newer (needed by the CUDA 13 build of PyTorch) | 621.47 |
-| System RAM | 16 GB; 24 GB or more for the default 4 GiB GPU setting | 32 GB |
+| System RAM | 16 GB; 24 GB or more for the 4 GiB and 2.5 GiB GPU settings | 32 GB |
 | Disk | about 19 GB for the model plus about 5 GB for Python packages; an SSD is strongly recommended | NVMe |
 | Python | 3.11 (64-bit) | 3.11.9 |
 
@@ -189,7 +190,7 @@ Two warnings are harmless and can be ignored:
 
 ### 5.1 Chat (recommended)
 
-Double-click **`chat_qwen.bat`**, or:
+Double-click **`chat_qwen.bat`** (or **`chat_qwen_2.5gb.bat`** to use the least GPU memory; see section 6), or:
 
 ```powershell
 python chat_qwen.py
@@ -278,27 +279,42 @@ Pass `--no-mtp`. Everything here was set up and measured without the runtime's o
 ## 6. GPU memory vs. speed
 
 By default the model uses at most **4 GiB of GPU memory**, leaving the rest of the card free for other programs.
-The parts of the model that don't fit are kept in system RAM, where the GPU reads them directly.
+The parts of the model that don't fit are kept in system RAM, where the GPU reads them directly. Less GPU memory
+means more RAM locked and slower answers.
 
 Measured on the RTX 3080 Ti:
 
-| Setting | GPU memory (peak) | Answer speed | 2,000-token prompt | System RAM locked |
+| Setting | GPU memory (peak) | Answer speed | Prompt processing | System RAM locked |
 |---|---|---|---|---|
-| `4` (default) | 3.9 GiB | ~24 tokens/s | ~229 tokens/s (8.7 s) | ~8.1 GB |
-| `max` | ~9.6 GiB | ~43 tokens/s | ~321 tokens/s (6.2 s) | ~2.1 GB |
-| lowest (~2.6) | ~2.6 GiB | ~19 tokens/s | | ~9 GB |
+| `max` | ~9.6 GiB | ~43 tokens/s | ~320 tokens/s | ~2.1 GB |
+| `4` (default) | 3.8 GiB | ~24 tokens/s (~20 in a 5,000-token conversation) | ~190 tokens/s | ~8.0 GB |
+| `2.5` (lowest; `chat_qwen_2.5gb.bat`) | 2.7 GiB | ~17 tokens/s | ~185 tokens/s | ~9.1 GB |
+| `2.5` with `LAMQ_PREFILL_STAGE=0` | ~2.4 GiB | ~17 tokens/s | ~25 tokens/s | ~9.1 GB |
+
+The peaks were measured with a 5,300-token prompt.
+
+- **Peak** is the most the whole process uses at any moment, including the brief extra memory needed while a new
+  message is being processed.
+- **Long conversations add memory:** about 0.2 GiB per 10,000 tokens of conversation. The budget includes room
+  for roughly 5,000–10,000 tokens; much longer chats go over it by that amount.
+- **The lowest setting is about 2.5:** at that point every expert is in RAM, so any value up to about 2.6 behaves
+  the same.
+
+The last row turns off the GPU buffer that long prompts are copied through. That saves about 0.3 GiB but makes
+long prompts about 7× slower, so it's only worth it if 2.7 GiB is too much.
 
 To change it:
 
-- **Chat:** set `VRAM_GB` at the top of `chat_qwen.py` (`None` = as much as fits).
+- **Chat:** set `VRAM_GB` at the top of `chat_qwen.py` (`None` = as much as fits), or double-click
+  **`chat_qwen_2.5gb.bat`** for the lowest setting.
 - **Everything else:** set the `LAMQ_VRAM_GB` environment variable before starting. For example, in PowerShell:
   ```powershell
-  $env:LAMQ_VRAM_GB = "max"   # or "6", "3.5", ...
+  $env:LAMQ_VRAM_GB = "2.5"   # or "max", "6", "3.5", ...
   python run_lamq_windows.py generate qwen4-35b-a3b-3.5gb --no-mtp -p "..."
   ```
 
-On a smaller GPU (e.g. 8 GB), the default 4 is fine. On a 6 GB card, try `3`. With `max`, the patch leaves 2 GiB
-of the card free for Windows and other programs.
+On a smaller GPU (e.g. 8 GB), the default 4 is fine. On a 6 GB card, use `2.5` to `3`. With `max`, the patch
+leaves 2 GiB of the card free for Windows and other programs.
 
 Why there is a speed ceiling: every generated token has to read at least about 1.5 GB of model weights from GPU
 memory. On this card that caps a single conversation at roughly 630 tokens/s, however well the software is tuned.
@@ -337,6 +353,7 @@ If no usage file exists for the router mode you're running, the patch falls back
 | `LAMQ_SPLIT_USAGE` | `expert_usage/...` | path to a different expert-usage file |
 | `LAMQ_PREFILL_STAGE` | on | `0` turns off copying experts to the GPU for long prompts (makes long prompts much slower at low budgets) |
 | `LAMQ_PREFILL_STAGE_MIN` | `48` | shortest prompt chunk, in tokens, that gets that copy |
+| `LAMQ_BLOCK_DECODE` | on | `0` turns off unpacking weights in row blocks during prompts (raises peak GPU memory by ~0.3 GiB; same results) |
 | `LAMQ_PLE_THREADS` | off | `1` keeps the runtime's thread pool for n-gram table reads (slower on Windows) |
 | `LAMQ_TUNING` | none | path to a kernel-tuning file, e.g. `tuning\rtx3080ti.json` (tested: no faster) |
 
@@ -365,6 +382,7 @@ If no usage file exists for the router mode you're running, the patch falls back
 | `run_lamq_windows.py` | launcher with the Windows fixes; `import run_lamq_windows` applies them without starting the CLI |
 | `lamq_split_fast.py` | speed + GPU-memory patch for the split model (loaded by the launcher) |
 | `chat_qwen.py` / `chat_qwen.bat` | interactive chat |
+| `chat_qwen_2.5gb.bat` | the same chat at the lowest GPU-memory setting (~2.7 GiB peak) |
 | `prompt_qwen.py` | one-shot prompts from the command line or Python (`ask()`) |
 | `calibrate_experts.py` | measures expert usage, writes `expert_usage/` |
 | `expert_usage/` | expert-usage counts used to decide what stays on the GPU |

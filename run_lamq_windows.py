@@ -89,8 +89,9 @@ if os.name == "nt":
 # Split Qwen4 checkpoints: put all experts where the GPU can address them (VRAM + pinned RAM) and
 # use the runtime's fused expert kernel + CUDA graphs instead of its per-expert loop.
 # See lamq_split_fast.py; set LAMQ_SPLIT_FAST=0 to turn it off.
-# Default peak GPU-memory budget for the whole process (GiB). 4 GiB measured: peak 3.90 GiB, ~24 tok/s
-# answers, ~229 tok/s prompts, ~8.1 GB pinned RAM. LAMQ_VRAM_GB=max: ~9.4 GiB, ~43 tok/s, ~2.1 GB RAM.
+# Default peak GPU-memory budget for the whole process (GiB). 4 GiB measured: peak 3.8 GiB, ~24 tok/s
+# answers, ~190 tok/s prompts, ~8.0 GB pinned RAM. 2.5 (the lowest): 2.7 GiB, ~17 tok/s, ~9.1 GB RAM.
+# LAMQ_VRAM_GB=max: ~9.6 GiB, ~43 tok/s, ~2.1 GB RAM.
 os.environ.setdefault("LAMQ_VRAM_GB", "4")
 try:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

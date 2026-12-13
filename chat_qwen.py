@@ -33,10 +33,11 @@ ROUTER_MODE = "stock"  # "stock" = more accurate, "fast" = quicker
 SHOW_STATS = True      # print speed (tokens/second) after each answer
 HISTORY_FILE = HERE / "chat_history.txt"   # set to None to skip saving
 # Peak GPU memory the model may use, in GiB (None = as much as fits, fastest). Measured on the
-# RTX 3080 Ti (answer speed, prompt speed, pinned system RAM):
-#   4    -> peak 3.90 GiB: 24 tok/s, 229 tok/s, ~8.1 GB RAM
-#   None -> ~9.4 GiB:      43 tok/s, 321 tok/s, ~2.1 GB RAM
-# Lower values (down to ~2.6) use less VRAM but more RAM and are slower (19 tok/s at the floor).
+# RTX 3080 Ti (answer speed, prompt speed, locked system RAM; peaks with a 5,300-token prompt):
+#   None -> ~9.6 GiB:      43 tok/s, ~320 tok/s, ~2.1 GB RAM
+#   4    -> peak 3.8 GiB:  24 tok/s, ~190 tok/s, ~8.0 GB RAM
+#   2.5  -> peak 2.7 GiB:  17 tok/s, ~185 tok/s, ~9.1 GB RAM  (the lowest; chat_qwen_2.5gb.bat)
+# Long conversations add ~0.2 GiB per 10,000 tokens. The LAMQ_VRAM_GB environment variable overrides this.
 VRAM_GB = 4
 # ---------------------------------------------------------------------------
 

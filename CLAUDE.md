@@ -41,6 +41,11 @@ Run the local LookAtMyQuant build of Qwen4-35B-A3B on this Windows PC's GPU and 
   - Prompt chunks (>=48 tokens): copies the layer's RAM experts into a shared VRAM buffer (one
     layer's worth, 0.1-0.3 GiB, counted in the budget) and runs from there; decode reads RAM
     directly. 2000-token prompt: 76 s -> 8.6 s at the 2.5 GiB setting.
+  - Prompt-time weight decode in row blocks: the runtime dequantizes whole dense matrices
+    (`decode_lm` / `decode_trellis` in qwen4/model.py) for prompt chunks; the 8192x2048 ones made
+    3 x 128 MiB int64 temporaries. Wrapped to decode 2M elements at a time into one float32 output:
+    bit-identical (torch.equal on all 426 calls of a real prompt), peak allocated -0.26 GiB, prompt
+    speed unchanged. `LAMQ_BLOCK_DECODE=0` turns it off.
   - Also: n-gram (PLE) table rows read on the calling thread, not a 16-thread pool (3.7 -> 0.8
     ms/token CPU on Windows); single-token embedding rows memoized.
   - Env: `LAMQ_VRAM_GB` (whole-process peak VRAM target, default 4, `max` = no limit),
@@ -49,12 +54,18 @@ Run the local LookAtMyQuant build of Qwen4-35B-A3B on this Windows PC's GPU and 
     `LAMQ_SPLIT_FAST=0` (all off).
   - Verified: MoE outputs vs original slow path over all 40 layers (T=1,5,70, incl. RAM experts and
     prompt staging): rel. error 0.00575 (bf16 level, unchanged by every later change).
-  - `LAMQ_VRAM_GB` is a PEAK target (overhead estimate 1.1 GiB = CUDA context + workspace + ~0.4 GiB
-    per-turn transient from prompt chunks / CUDA-graph capture). run_lamq_windows.py and chat_qwen.py
-    default to 4 (user's choice, 2026-12-12). Measured (process VRAM via nvidia-smi delta):
-    | setting        | peak VRAM | steady | answers  | 2000-tok prompt | pinned RAM |
-    | 4 (default)    | 3.90      | 3.53   | 24 tok/s | 229 tok/s       | ~8.1 GB    |
-    | max            | ~9.6      | 9.44   | 43 tok/s | 321 tok/s       | ~2.1 GB    |
+  - `LAMQ_VRAM_GB` is a PEAK target (overhead estimate 1.0 GiB = CUDA context ~0.3 + per-turn
+    transient ~0.4 (prompt chunks, weight decode, CUDA-graph capture) + KV + margin). run_lamq_windows.py
+    and chat_qwen.py default to 4 (user's choice, 2026-12-12). `chat_qwen_2.5gb.bat` = LAMQ_VRAM_GB=2.5,
+    the minimum (all experts in RAM). Measured with a 5,300-token prompt (torch peak reserved + context;
+    nvidia-smi deltas drift +-0.3 GiB from other apps on this desktop):
+    | setting           | peak VRAM | answers                  | prompt    | pinned RAM |
+    | max               | ~9.6      | 43 tok/s                 | ~320 tok/s| ~2.1 GB    |
+    | 4 (default)       | 3.8       | 24 (20 at 5k ctx) tok/s  | ~190 tok/s| ~8.0 GB    |
+    | 2.5 (minimum)     | 2.7       | 17 tok/s                 | ~185 tok/s| ~9.1 GB    |
+    | 2.5 + PREFILL_STAGE=0 | ~2.4  | 17 tok/s                 | ~25 tok/s | ~9.1 GB    |
+    KV cache: 20 KiB/token (10 full-attention layers) = ~0.2 GiB per 10k tokens, not capped by the target;
+    the chat's context limit is 1,048,576 tokens.
     Expert-cap sweep (LAMQ_SPLIT_GPU_GB 0..5, steady VRAM -> decode): 2.3->19, 3.4->24, 4.3->28,
     5.4->33, 6.2->37, 7.5->39 tok/s. Floor: ~2.3 GiB steady + 0.29 GiB prompt buffer.
     KV for 8k context fit inside the same total.
@@ -63,7 +74,7 @@ Run the local LookAtMyQuant build of Qwen4-35B-A3B on this Windows PC's GPU and 
   Leave-one-out check: held-out PCIe traffic 96.8 -> 20.7 MiB/token vs id-order placement.
 - `tuning/rtx3080ti.json`: kernel settings from `runtime_cuda/tune.py` on this card. Not enabled:
   no faster end to end (tuner uses another model's shapes). Opt in with `LAMQ_TUNING=<path>`.
-- `chat_qwen.py` / `chat_qwen.bat`: interactive chat. Loads the model once (~20 s incl. the
+- `chat_qwen.py` / `chat_qwen.bat`: interactive chat (`chat_qwen_2.5gb.bat`: same at the minimum VRAM). Loads the model once (~20 s incl. the
   split-fast conversion), keeps conversation history, settings at top (incl. `VRAM_GB`). Reuses
   the processed conversation between turns (`CudaPromptCache`), so only new tokens are processed. Commands: /help /reset /system /temp
   /tokens /think /exit; `"""` starts/ends a multi-line paste; Ctrl+C stops an answer. Built on

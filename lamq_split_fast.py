@@ -23,11 +23,14 @@ Settings (environment variables):
                               to q8/q4 by itself if a long context needs more than is free.
   LAMQ_VRAM_GB=<n>|max        PEAK VRAM target for the whole process (CUDA context, weights, KV,
                               experts, per-turn transients). run_lamq_windows.py defaults it to 4;
-                              'max' = use what fits (fastest). Floor ~2.6 GiB. RTX 3080 Ti, 4 GiB:
-                              peak 3.90 / steady 3.53 GiB, 24 tok/s answers, 229 tok/s prompts,
-                              ~8.1 GB pinned RAM. 'max': ~9.4 GiB, 43 tok/s, 321 tok/s, ~2.1 GB RAM.
+                              'max' = use what fits (fastest). RTX 3080 Ti, 5.3k-token prompt:
+                              4 -> peak 3.8 GiB, 24 tok/s answers, ~190 tok/s prompts, ~8.0 GB
+                              pinned RAM; 2.5 (minimum, all experts in RAM) -> 2.7 GiB, 17 tok/s,
+                              ~185 tok/s, ~9.1 GB; 'max' -> ~9.6 GiB, 43 tok/s, ~2.1 GB RAM.
   LAMQ_SPLIT_GPU_GB=<n>       cap on VRAM used for experts alone (default: as much as fits)
   LAMQ_SPLIT_USAGE=<path>     expert usage file to use instead of the default location
+  LAMQ_PREFILL_STAGE=0        no VRAM buffer for prompt chunks (-0.3 GiB, ~7x slower long prompts)
+  LAMQ_BLOCK_DECODE=0         decode dense weights for prompt chunks in one piece (+0.26 GiB peak)
 
 The installed package is not modified. `install()` is called by run_lamq_windows.py.
 """
@@ -520,12 +523,16 @@ def convert(model) -> bool:
         target = os.environ.get("LAMQ_VRAM_GB", "").strip()
         if target and target.lower() not in ("max", "none", "0"):
             # Whole-process PEAK target: what is allocated now (non-expert weights) + sign tables + CUDA
-            # context, decode workspace and the per-turn transient (prompt chunk activations, CUDA-graph
-            # capture): ~1.1 GiB measured on this card (steady ~0.7, +0.4 during each new generation).
-            base = torch.cuda.memory_allocated(dev) + tables + int(1.1 * _GIB)
+            # context, decode workspace and the per-turn transient (prompt-chunk activations and weight
+            # decode, CUDA-graph capture, KV cache): measured 0.75 GiB with a 5.3k-token prompt on this
+            # card (with the blockwise decoders); 1.0 leaves ~0.15 GiB margin (KV cache: ~0.2 GiB per 10k tokens).
+            base = torch.cuda.memory_allocated(dev) + tables + int(1.0 * _GIB)
             budget = min(budget, int(float(target) * _GIB) - base)
             _log(f"LAMQ_VRAM_GB={target}: ~{base / _GIB:.2f} GiB for the rest of the model, "
                  f"{max(budget, 0) / _GIB:.2f} GiB for experts")
+            if budget <= 0:
+                _log(f"LAMQ_VRAM_GB={target} is at or below this model's minimum: all experts go to RAM "
+                     "(lowest-memory setting; peak ~2.7 GiB, or ~2.4 GiB with LAMQ_PREFILL_STAGE=0)")
         # The prompt-processing buffer (one layer's RAM experts) also comes out of the budget; its size
         # depends on the placement, so shrink the expert budget until both fit (converges in 1-3 steps).
         use_pf = os.environ.get("LAMQ_PREFILL_STAGE", "1") != "0"
@@ -629,11 +636,60 @@ def _memo_embeddings(model, cap: int = 16384) -> None:
     emb._lamq_memo = True
 
 
+def _blockwise_decode_lm(orig, block_elems: int = 1 << 21):
+    """`decode_lm` that unpacks a big matrix a few rows at a time into one float32 output.
+
+    The runtime decodes each dense weight in full before a prompt-chunk matmul. For the largest
+    (8192 x 2048, 5-bit) its int64 index temporaries alone are 3 x 128 MiB, the biggest part of the
+    per-prompt VRAM peak. Row blocks give bit-identical output (same elementwise ops per row) with
+    ~16 MiB temporaries; the 64 MiB float32 result is unchanged."""
+    def decode_lm(codes, scales, levels, m, n, k):
+        if m * n <= block_elems or codes.numel() % m:
+            return orig(codes, scales, levels, m, n, k)
+        rows = codes.reshape(m, -1)
+        if k == 5 and (rows.shape[1] * rows.element_size()) % 4:
+            return orig(codes, scales, levels, m, n, k)
+        step = max(1, block_elems // n)
+        out = torch.empty((m, n), dtype=torch.float32, device=codes.device)
+        for r0 in range(0, m, step):
+            r1 = min(m, r0 + step)
+            out[r0:r1] = orig(rows[r0:r1], scales[r0:r1], levels, r1 - r0, n, k)
+        return out
+
+    decode_lm._lamq_blockwise = True
+    return decode_lm
+
+
+def _blockwise_decode_trellis(orig, block_elems: int = 1 << 21):
+    """Same as `_blockwise_decode_lm` for trellis formats (rows decode independently: each row's
+    bit stream is zero-extended on its own). Only 2-D `[m, words]` codes are split."""
+    def decode_trellis(codes, scales, lut, n, fmt):
+        if codes.dim() != 2 or scales.dim() != 1 or codes.shape[0] * n <= block_elems:
+            return orig(codes, scales, lut, n, fmt)
+        m = codes.shape[0]
+        step = max(1, block_elems // n)
+        out = torch.empty((m, n), dtype=torch.float32, device=codes.device)
+        for r0 in range(0, m, step):
+            r1 = min(m, r0 + step)
+            out[r0:r1] = orig(codes[r0:r1], scales[r0:r1], lut, n, fmt)
+        return out
+
+    decode_trellis._lamq_blockwise = True
+    return decode_trellis
+
+
 def install() -> None:
     """Patch `Qwen4CUDAModel` so split checkpoints are converted right after loading."""
     if os.environ.get("LAMQ_SPLIT_FAST", "1") == "0":
         return
     from runtime_cuda.qwen4 import model as qm
+
+    # Prompt chunks decode whole weight matrices; do it in row blocks to cut the VRAM peak.
+    if os.environ.get("LAMQ_BLOCK_DECODE", "1") != "0":
+        for name, wrap in (("decode_lm", _blockwise_decode_lm), ("decode_trellis", _blockwise_decode_trellis)):
+            fn = getattr(qm, name, None)
+            if fn is not None and not getattr(fn, "_lamq_blockwise", False):
+                setattr(qm, name, wrap(fn))
 
     cls = qm.Qwen4CUDAModel
     if getattr(cls.__init__, "_lamq_split_fast", False):
