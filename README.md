@@ -409,5 +409,13 @@ If no usage file exists for the router mode you're running, the patch falls back
 | `check_version.bat`, `torch_check.bat`, `gpu_check.bat` | write diagnostic info to `*.log` files |
 | `test.py` | the runtime's generic example (macOS/MLX; not used on Windows) |
 | `CLAUDE.md` | detailed technical notes: every fix, measurements, design of the speed patch |
+| `CONTRIBUTING.md` | how to propose changes: ground rules, code style, how to test and measure, AI-drafted code |
 
-The model weights come from Hugging Face under their own license. See the model page for terms of use.
+## License
+
+The scripts in this repository are released under the [MIT License](LICENSE). Copyright (c) 2026
+cookiemonters.
+
+The model weights and the LookAtMyQuant runtime are not part of this repository and are not covered by
+that license. You download them separately, and each comes with its own license: see the model page on
+Hugging Face and the runtime's repository for their terms.
